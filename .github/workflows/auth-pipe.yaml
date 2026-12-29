@@ -1,12 +1,13 @@
 name: Governance QA Automation
 on: [push, pull_request]
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: TRUE
+permissions:
+  contents: read
 
 jobs:
   governance-gate:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -17,19 +18,29 @@ jobs:
           python-version: '3.10'
 
       - name: Install Dependencies
+        run: pip install -r requirements.txt
+
+      - name: Create Test Database
         run: |
-          pip install flask pytest requests
+          python -c "import sqlite3; conn = sqlite3.connect('users.db'); conn.execute('CREATE TABLE users (username TEXT, password TEXT, ssn TEXT)'); conn.execute('INSERT INTO users VALUES (?, ?, ?)', ('admin', 'password123', '123-456-7890')); conn.commit()"
 
-      - name: Initialize Database and Run Security Suite
+      - name: Secure service must pass the security tests
         run: |
-          
-          python -c "import sqlite3; conn = sqlite3.connect('users.db'); conn.execute('CREATE TABLE IF NOT EXISTS users (username TEXT, password TEXT, ssn TEXT)'); conn.execute('INSERT INTO users VALUES (\"admin\", \"password123\", \"123-456-7890\")'); conn.commit(); conn.close()"
-          
-          nohup python faulty_code.py > flask.log 2>&1 & 
+          python auth-service.py > secure.log 2>&1 &
+          curl -s -o /dev/null --retry 15 --retry-delay 1 --retry-connrefused http://127.0.0.1:5000/login || { cat secure.log; exit 1; }
+          pytest -v tests/auth-autest.py
 
-          sleep 12
-          ps aux | grep python
-
-          curl -s http://127.0.0.1:5000/login || echo "Flask server logs"
-          
-          pytest tests/auth-autest.py
+      - name: Faulty service must be caught by the security tests
+        env:
+          BASE_URL: http://127.0.0.1:5001
+        run: |
+          flask --app examples/faulty_code run --port 5001 > faulty.log 2>&1 &
+          curl -s -o /dev/null --retry 15 --retry-delay 1 --retry-connrefused "$BASE_URL/login" || { cat faulty.log; exit 1; }
+          code=0
+          pytest --tb=line tests/auth-autest.py || code=$?
+          # pytest exits with 1 only when tests ran and some failed
+          if [ "$code" -ne 1 ]; then
+            echo "::error::Expected the tests to catch the faulty service, but pytest exited with $code"
+            exit 1
+          fi
+          echo "The tests caught the faulty service, as expected."

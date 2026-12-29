@@ -8,3 +8,6 @@ __pycache__/
 
 # Test caches
 .pytest_cache/
+
+# Logs
+*.log

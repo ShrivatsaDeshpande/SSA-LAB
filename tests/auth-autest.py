@@ -1,7 +1,8 @@
-import requests
-import pytest
+import os
 
-BASE_URL = "http://127.0.0.1:5000"
+import requests
+
+BASE_URL = os.environ.get("BASE_URL", "http://127.0.0.1:5000")
 
 def test_SEC_AUTH_001_sql_injection():
     """Verify: Input Validation"""
@@ -26,8 +27,8 @@ def test_SEC_PRIV_003_data_minimization():
     payload = {'username': 'admin', 'password': 'password123'}
     response = requests.post(f"{BASE_URL}/login", data=payload)
     
-    if response.status_code == 200:
-        data = response.json()
-        assert 'ssn' not in data, "COMPLIANCE FAILURE: SSN exposed in login response!"
-    else:
-        pytest.skip("Login failed; cannot verify data minimization. Check if user exists in DB.")
+    # A failed login must not hide a privacy problem, so it fails the test instead of skipping it
+    assert response.status_code == 200, "Valid login failed; cannot verify data minimization."
+    data = response.json()
+    for field in ("ssn", "password"):
+        assert field not in data, f"COMPLIANCE FAILURE: {field} exposed in login response!"

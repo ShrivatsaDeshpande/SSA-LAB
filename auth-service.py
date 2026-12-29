@@ -1,41 +1,29 @@
 import sqlite3
-from flask import Flask, request
+from flask import Flask, request, jsonify
 
 app = Flask(__name__)
 
 def get_db_connection():
     conn = sqlite3.connect('users.db')
-    
+    conn.row_factory = sqlite3.Row
     return conn
 
 @app.route('/login', methods=['POST'])
 def login():
     username = request.form.get('username')
     password = request.form.get('password')
-    
+
     conn = get_db_connection()
-    cursor = conn.cursor()
     
-    
-    query = "SELECT * FROM users WHERE username = '?' AND password = '?'"
-    
-    try:
-        
-        user = cursor.execute(query).fetchone()
-    except Exception as e:
-        return f"Database Error: {str(e)}", 500
+    query = "SELECT username FROM users WHERE username = ? AND password = ?"
+    user = conn.execute(query, (username, password)).fetchone()
+    conn.close()
 
     if user:
         
-        return {
-            "message": "Login successful",
-            "username": user[0],
-            "password": user[1],
-            "ssn": user[2]  # <--- CRITICAL PRIVACY LEAK
-        }, 200
+        return jsonify({"message": "Login successful", "user": user['username']}), 200
     
     return "Access Denied", 401
 
 if __name__ == '__main__':
-    # We keep the 0.0.0.0 so the test can actually reach the "Bad" code
-    app.run(host='0.0.0.0', port=5000)
+    app.run(host='127.0.0.1', port=5000)
